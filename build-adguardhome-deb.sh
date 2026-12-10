@@ -41,6 +41,8 @@ for arg in "$@"; do case $arg in -h|--help) usage ;; esac; done
 . "$KIT/config.env"
 case "${MAINTAINER:-}" in
   ""|*@example.org*) echo "set MAINTAINER in $KIT/config.env (it goes into the package)" >&2; exit 2 ;;
+  *[!\ ]\ \<*@*\>) ;;
+  *) echo "MAINTAINER in $KIT/config.env must look like \"Name <address>\", not \"$MAINTAINER\"" >&2; exit 2 ;;
 esac
 # ADGUARDHOME_RELEASES_API / ADGUARDHOME_DOWNLOAD_URL replace the config (tests: file:// URLs).
 RELEASES_API=${ADGUARDHOME_RELEASES_API:-${RELEASES_API:-https://api.github.com/repos/AdguardTeam/AdGuardHome/releases}}
@@ -297,7 +299,7 @@ long=$(sed -n '1,/^ -- /p' "$CHANGELOG" | awk '!/^ -- / && length > 80 { print N
 [ -z "$long" ] || die "changelog lines longer than 80 characters (Lintian rejects them):
 $long"
 sed -n '1,/^ -- /p' "$CHANGELOG"
-SOURCE_DATE_EPOCH=$(dpkg-parsechangelog -l "$CHANGELOG" -S Timestamp); export SOURCE_DATE_EPOCH
+SOURCE_DATE_EPOCH=$(dpkg-parsechangelog -l "$CHANGELOG" -S Timestamp 2>/dev/null) && [ -n "$SOURCE_DATE_EPOCH" ] || die "the changelog has no valid date line (check MAINTAINER in config.env)"; export SOURCE_DATE_EPOCH
 
 subst() {  # template -> stdout, failing on unresolved @PLACEHOLDERS@
   python3 -I - "$1" <<'PYEOF'
