@@ -1,0 +1,13 @@
+# Settings of adguardhome.service. Written on the first installation of the adguardhome
+# package and never changed by it afterwards. Restart the service after a change:
+#   systemctl restart adguardhome
+
+# Working directory: AdGuardHome.yaml (every setting, written by AdGuard Home itself: its
+# setup wizard and web interface) and data/ (query log, statistics, filter lists).
+# A directory other than /var/lib/adguardhome also needs a systemd drop-in that makes it
+# writable (see /usr/share/doc/adguardhome/README.Debian).
+ADGUARDHOME_WORKDIR=/var/lib/adguardhome
+
+# More command-line options (AdGuardHome --help), e.g. --verbose. The service always runs
+# with --no-check-update: updates come through apt, never from AdGuard Home itself.
+ADGUARDHOME_OPTS=

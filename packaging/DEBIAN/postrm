@@ -1,0 +1,45 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -e
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null || true
+fi
+case "$1" in
+    remove)
+        deb-systemd-helper mask adguardhome.service >/dev/null || true
+        deb-systemd-helper mask adguardhome-tls-renew.timer >/dev/null || true ;;
+    purge)
+        deb-systemd-helper purge adguardhome.service >/dev/null || true
+        deb-systemd-helper unmask adguardhome.service >/dev/null || true
+        deb-systemd-helper purge adguardhome-tls-renew.timer >/dev/null || true
+        deb-systemd-helper unmask adguardhome-tls-renew.timer >/dev/null || true
+        # setup-tls --timer enables it with systemctl (deb-systemd-helper only works under dpkg).
+        rm -f /etc/systemd/system/timers.target.wants/adguardhome-tls-renew.timer
+        # Certificates made by adguardhome-nginx setup-tls (never ones you put there yourself).
+        if [ -f /etc/adguardhome/tls/.issued-by-adguardhome-nginx ]; then
+            rm -f /etc/adguardhome/tls/fullchain.pem /etc/adguardhome/tls/privkey.pem \
+                /etc/adguardhome/tls/renew.env /etc/adguardhome/tls/.issued-by-adguardhome-nginx \
+                /etc/adguardhome/tls/.prev-cert /etc/adguardhome/tls/.prev-key
+            rmdir /etc/adguardhome/tls 2>/dev/null || true
+        fi
+        # The nginx site, only if this package's tool wrote it.
+        if [ -f /etc/nginx/sites-available/adguardhome ] &&
+            head -n 1 /etc/nginx/sites-available/adguardhome | grep -qF '# Written by adguardhome-nginx (adguardhome package)'; then
+            if [ -L /etc/nginx/sites-enabled/adguardhome ]; then
+                rm -f /etc/nginx/sites-enabled/adguardhome
+                if nginx -t >/dev/null 2>&1; then
+                    invoke-rc.d nginx reload || true
+                fi
+            fi
+            rm -f /etc/nginx/sites-available/adguardhome
+        fi
+        # The service's settings go on purge. AdGuard Home's own settings and data
+        # (AdGuardHome.yaml, query log, statistics in the working directory) and the
+        # adguardhome user are never removed: delete them yourself if you mean to.
+        rm -f /etc/default/adguardhome /etc/adguardhome/nginx.env
+        rmdir /etc/adguardhome 2>/dev/null || true
+        if [ -d /var/lib/adguardhome ]; then
+            echo "adguardhome: /var/lib/adguardhome (AdGuardHome.yaml with all settings, query log, statistics) was kept" >&2
+        fi ;;
+esac
+exit 0

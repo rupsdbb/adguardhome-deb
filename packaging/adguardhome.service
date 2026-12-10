@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# AdGuard Home (adguardhome package). Change settings in AdGuard Home's web interface or, for
+# the service itself, in /etc/default/adguardhome; change this unit only with a drop-in
+# (systemctl edit adguardhome), as upgrades replace this file.
+[Unit]
+Description=AdGuard Home (network-wide ad and tracker blocking DNS server)
+Documentation=man:AdGuardHome(1) file:///usr/share/doc/adguardhome/README.Debian
+# DNS and the web interface may be bound to an address of a network interface.
+After=network-online.target
+Wants=network-online.target
+# A persistent failure stops after 10 attempts in 10 minutes and shows as failed. Once fixed:
+# systemctl reset-failed adguardhome && systemctl start adguardhome
+StartLimitIntervalSec=10min
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=adguardhome
+Group=adguardhome
+# Package defaults; /etc/default/adguardhome overrides them.
+Environment=ADGUARDHOME_WORKDIR=/var/lib/adguardhome
+Environment=ADGUARDHOME_OPTS=
+EnvironmentFile=-/etc/default/adguardhome
+# --no-check-update: the program is the package's; updates come through apt only.
+ExecStart=/usr/bin/AdGuardHome --no-check-update --work-dir ${ADGUARDHOME_WORKDIR} $ADGUARDHOME_OPTS
+# No ExecReload: AdGuard Home logs a SIGHUP but does not apply changes of AdGuardHome.yaml
+# with it (tested with 1.0.2): edit the file while the service is stopped.
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+# Ports below 1024 (DNS 53, DNS-over-TLS 853, web 80/443) and raw sockets for the optional
+# DHCP server, without running as root.
+AmbientCapabilities=CAP_NET_BIND_SERVICE CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_RAW
+
+# Sandbox. Read-only filesystem except the default working directory. An ADGUARDHOME_WORKDIR
+# elsewhere needs a drop-in (see /usr/share/doc/adguardhome/README.Debian):
+#   /etc/systemd/system/adguardhome.service.d/workdir.conf
+#     [Unit]
+#     RequiresMountsFor=/srv/adguardhome
+#     [Service]
+#     ReadWritePaths=/srv/adguardhome
+StateDirectory=adguardhome
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+# Not ProcSubset=pid: AdGuard Home names clients from /proc/net/arp (the ARP table), which it
+# hides.
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RemoveIPC=yes
+PrivateIPC=yes
+# Netlink: network interface lookups; packet sockets: the DHCP server.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

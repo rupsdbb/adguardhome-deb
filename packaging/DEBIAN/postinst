@@ -1,0 +1,57 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -e
+
+if [ "$1" = configure ]; then
+    if ! getent passwd adguardhome >/dev/null 2>&1; then
+        adduser --system --group --home /var/lib/adguardhome --no-create-home \
+            --disabled-login --disabled-password adguardhome >/dev/null
+    fi
+    # Created on the first installation; an existing directory (or mount) keeps its owner
+    # and mode.
+    if [ ! -e /var/lib/adguardhome ]; then
+        install -d -o adguardhome -g adguardhome -m 0700 /var/lib/adguardhome
+    fi
+    # The settings files are the administrator's: written once, never replaced; dpkg does
+    # not track them, so upgrades never prompt about them.
+    if [ ! -e /etc/default/adguardhome ]; then
+        install -o root -g root -m 0644 /usr/share/adguardhome/adguardhome.default \
+            /etc/default/adguardhome
+    fi
+    install -d -o root -g root -m 0750 /etc/adguardhome
+    if [ ! -e /etc/adguardhome/nginx.env ]; then
+        install -o root -g root -m 0644 /usr/share/adguardhome/nginx.env /etc/adguardhome/nginx.env
+    fi
+    # An enabled nginx site gets the new template; a failure only warns.
+    adguardhome-nginx refresh || true
+fi
+
+if [ "$1" = configure ] || [ "$1" = abort-upgrade ] || [ "$1" = abort-deconfigure ] || [ "$1" = abort-remove ]; then
+    # "apt remove" masks the unit (postrm); a later installation takes the mask away again.
+    deb-systemd-helper unmask adguardhome.service >/dev/null || true
+    deb-systemd-helper unmask adguardhome-tls-renew.timer >/dev/null || true
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload >/dev/null || true
+    fi
+    # Enabled on first installation only; an administrator's disable is kept.
+    if deb-systemd-helper debian-installed adguardhome.service; then
+        deb-systemd-helper update-state adguardhome.service >/dev/null || true
+    else
+        deb-systemd-helper enable adguardhome.service >/dev/null || true
+    fi
+    # The renewal timer is only known to systemd here; adguardhome-nginx setup-tls --timer
+    # enables it.
+    deb-systemd-helper update-state adguardhome-tls-renew.timer >/dev/null || true
+    # Restart an enabled service, so an upgrade takes effect. A disabled one is never started.
+    if [ -d /run/systemd/system ] && deb-systemd-helper --quiet is-enabled adguardhome.service; then
+        deb-systemd-invoke restart adguardhome.service >/dev/null || true
+    fi
+fi
+
+if [ "$1" = configure ] && [ -z "$2" ]; then
+    workdir=$(sed -n 's/^[[:space:]]*ADGUARDHOME_WORKDIR=//p' /etc/default/adguardhome | tail -n 1)
+    if [ ! -e "${workdir:-/var/lib/adguardhome}/AdGuardHome.yaml" ]; then
+        echo "adguardhome: finish the setup in a browser: http://<this machine>:3000/" >&2
+    fi
+fi
+exit 0

@@ -1,0 +1,26 @@
+# Written by adguardhome-nginx (adguardhome package) from /usr/share/adguardhome/nginx-site.conf.in
+# and /etc/adguardhome/nginx.env. Changes here are overwritten: edit nginx.env, then run
+#   adguardhome-nginx enable
+
+server {
+%LISTEN_HTTPS%
+    http2 on;
+    server_name %SERVER_NAME%;
+
+    ssl_certificate %TLS_CERT%;
+    ssl_certificate_key %TLS_KEY%;
+    ssl_protocols TLSv1.2 TLSv1.3;
+%HSTS%
+    location / {
+        proxy_pass http://%UPSTREAM%;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        # AdGuard Home takes the client address from these headers when the request comes from
+        # one of its trusted_proxies (127.0.0.0/8 and ::1 by default): the query log and
+        # per-client settings then see the real client of DNS-over-HTTPS requests.
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+%REDIRECT%

@@ -1,0 +1,41 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: AdGuard Home
+Upstream-Contact: AdGuard <devteam@adguard.com>
+Source: @RELEASE_URL@/
+Comment: The program is AdGuard Home's official release build (@TARBALL@),
+ unchanged. Its detached signature (AdGuardHome.sig in the same tarball)
+ verified against AdGuard's release key @KEY_FPR@.
+ It is a statically linked Go program: the Go modules it is built from (listed
+ in go.mod of the release source) are compiled in; their licences are in the
+ source repository.
+ The manual page was generated from the program's --help output.
+
+Files: usr/bin/AdGuardHome usr/share/man/man1/AdGuardHome.1.gz
+ usr/share/doc/adguardhome/changelog.gz
+Copyright: 2018-2026 AdGuard <devteam@adguard.com> and the AdGuard Home contributors
+License: GPL-3.0
+Comment: The release names no copyright holder; AdGuard Home is developed by
+ AdGuard (https://github.com/AdguardTeam/AdGuardHome).
+
+Files: usr/lib/systemd/* usr/sbin/* usr/share/adguardhome/*
+ usr/share/man/man8/* usr/share/doc/adguardhome/README.Debian
+ usr/share/lintian/overrides/adguardhome
+Copyright: @COPYRIGHT_YEARS@ @MAINTAINER@
+License: GPL-3.0-or-later
+
+License: GPL-3.0
+ This program is free software: you can redistribute it and/or modify it under
+ the terms of the GNU General Public License version 3 as published by the Free
+ Software Foundation (the release's LICENSE.txt).
+ .
+ On Debian systems, the full text of the GNU General Public License version 3
+ can be found in /usr/share/common-licenses/GPL-3.
+
+License: GPL-3.0-or-later
+ This program is free software: you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free Software
+ Foundation, either version 3 of the License, or (at your option) any later
+ version.
+ .
+ On Debian systems, the full text of the GNU General Public License version 3
+ can be found in /usr/share/common-licenses/GPL-3.

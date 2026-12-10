@@ -1,0 +1,181 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build the adguardhome package on amd64 and arm64 (Debian 13 containers on GitHub's native
+# runners), then test it on Debian 13 with systemd: installation and service lifecycle, an
+# upgrade through a signed APT repository, the publish script and the release watcher.
+# Never publishes.
+#
+# The release built is the newest one accepted in upstream-reviewed/releases (or the version
+# given when started by hand); the one before it, if accepted too, is built as the starting
+# point of the upgrade test. A release that is not accepted stops at the review gate, as it
+# does locally. The packages are kept as workflow artifacts for 14 days.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "AdGuard Home release (e.g. 1.0.2); empty: newest in upstream-reviewed/releases"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: debian:trixie
+      # The smoke test runs AdGuard Home in a network namespace (unshare -rn), which Docker's
+      # default seccomp profile does not allow.
+      options: --privileged
+    timeout-minutes: 40
+    steps:
+      - name: Build tools
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            git curl ca-certificates gnupg gpgv python3 dpkg-dev lintian util-linux iproute2 file help2man >/dev/null
+      - uses: actions/checkout@v7
+      - name: Releases to build
+        id: release
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          [ -s upstream-reviewed/releases ] || { echo "::error::upstream-reviewed/releases is empty: accept a release first (build-adguardhome-deb.sh <version> --accept-upstream)"; exit 1; }
+          v=$INPUT_VERSION
+          if [ -z "$v" ]; then
+            v=$(bash -c '. lib/releases.sh && newest_accepted upstream-reviewed/releases')
+            # The README's release badge must name the release this run builds.
+            bash lib/badge.sh check .
+          fi
+          # The accepted release before it: the starting point of the upgrade test.
+          prev=$(bash -c '. lib/releases.sh && sort_releases < upstream-reviewed/releases' | cut -d' ' -f1 \
+                 | awk -v v="$v" '$0 == v { print p; exit } { p = $0 }')
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "previous=$prev" >> "$GITHUB_OUTPUT"
+          echo "building AdGuard Home $v${prev:+ (and $prev for the upgrade test)}"
+      - name: config.env
+        run: |
+          cp config.env.example config.env
+          sed -i 's|^MAINTAINER=.*|MAINTAINER="${{ github.repository_owner }} <${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com>"|' config.env
+          sed -i 's|^WORKSPACE=.*|WORKSPACE="$PWD/../ws"|' config.env
+          # Changelog entries (and so every timestamp in the package) are dated from the kit
+          # commit, so any machine building this commit gets the same package.
+          git config --global --add safe.directory "$PWD"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      # GitHub's release list and asset digests come from its API, which limits anonymous
+      # requests per address (shared by every job on the runner).
+      - name: API token for the builds
+        run: echo "GITHUB_TOKEN=${{ github.token }}" >> "$GITHUB_ENV"
+      - name: Build the previous release (upgrade test baseline)
+        if: steps.release.outputs.previous != ''
+        run: ./build-adguardhome-deb.sh "${{ steps.release.outputs.previous }}" --no-lintian
+      - name: Build (download, checksums, signature, review gate, smoke test, Lintian)
+        run: ./build-adguardhome-deb.sh "${{ steps.release.outputs.version }}"
+      - name: Reproducibility (the same build in a second, empty workspace)
+        run: |
+          # the same sequence as above (the previous release's changelog entry goes into this one's)
+          if [ -n "${{ steps.release.outputs.previous }}" ]; then
+            ADGUARDHOME_DEB_WORKSPACE="$PWD/../ws2" ./build-adguardhome-deb.sh "${{ steps.release.outputs.previous }}" --no-lintian
+          fi
+          ADGUARDHOME_DEB_WORKSPACE="$PWD/../ws2" ./build-adguardhome-deb.sh "${{ steps.release.outputs.version }}" --no-lintian
+          v="${{ steps.release.outputs.version }}"
+          a=$(sha256sum ../ws/out/adguardhome_"$v"-*.deb | cut -d' ' -f1)
+          b=$(sha256sum ../ws2/out/adguardhome_"$v"-*.deb | cut -d' ' -f1)
+          echo "first build:  $a"; echo "second build: $b"
+          [ "$a" = "$b" ] || { echo "::error::two builds of the same inputs differ"; exit 1; }
+      - name: Lintian report
+        if: always()
+        run: cat ../ws/out/*.lintian 2>/dev/null || true
+      - name: Collect the packages
+        run: |
+          mkdir -p dist/previous
+          v="${{ steps.release.outputs.version }}"
+          cp ../ws/out/adguardhome_"$v"-*.deb ../ws/out/adguardhome_"$v"-*.deb.sha256 ../ws/out/adguardhome_"$v"-*.deb.buildinfo \
+             ../ws/out/adguardhome_"$v"-*.deb.provenance.json dist/
+          cat dist/*.provenance.json
+          if [ -n "${{ steps.release.outputs.previous }}" ]; then
+            p="${{ steps.release.outputs.previous }}"
+            cp ../ws/out/adguardhome_"$p"-*.deb ../ws/out/adguardhome_"$p"-*.deb.sha256 dist/previous/
+          fi
+          ls -R dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: adguardhome-${{ matrix.arch }}
+          path: dist/
+          retention-days: 14
+          if-no-files-found: error
+
+  test:
+    name: test (${{ matrix.arch }}, Debian 13)
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: adguardhome-${{ matrix.arch }}
+          path: dist
+      - name: Package checksums
+        run: find dist -name '*.deb.sha256' -execdir sha256sum -c {} \;
+      - name: Debian 13 test machine (systemd as PID 1)
+        run: |
+          docker build -q -t adguardhome-deb-test -f tests/debian13-systemd.Dockerfile tests
+          cp config.env.example config.env
+          sed -i 's|^MAINTAINER=.*|MAINTAINER="adguardhome-deb test <test@invalid>"|' config.env
+          docker run -d --name adt --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+            -v "$PWD:/kit" adguardhome-deb-test
+          # Wait until systemd has finished booting (it mounts a fresh /tmp, among others):
+          # "is-system-running --wait" returns early while the bus is not up yet.
+          for i in $(seq 120); do
+            st=$(docker exec adt systemctl is-system-running 2>/dev/null || true)
+            case $st in running|degraded) break ;; esac; sleep 1
+          done
+          echo "test machine: ${st:-not ready}"
+          case $st in running|degraded) ;; *) docker exec adt systemctl list-jobs || true; exit 1 ;; esac
+          docker exec adt sh -c '. /etc/os-release && echo "$PRETTY_NAME, $(systemctl --version | head -n 1)"'
+      - name: Package test (install, service, reinstall, remove, purge)
+        run: docker exec -w /kit adt bash tests/package-test.sh dist/adguardhome_*_${{ matrix.arch }}.deb
+      - name: Upgrade test (previous version to this one through a signed APT repository)
+        run: |
+          new=$(ls dist/adguardhome_*_${{ matrix.arch }}.deb)
+          old=$(ls dist/previous/adguardhome_*_${{ matrix.arch }}.deb 2>/dev/null || true)
+          if [ -z "$old" ]; then
+            echo "::notice::only one release accepted: the upgrade starts from the same release with revision 0 (tests the packaging's upgrade path, not a change of binaries)"
+            old=$(docker exec -w /kit adt bash tests/make-older.sh "$new" dist/older)
+          fi
+          docker exec -w /kit adt bash tests/upgrade-test.sh "$old" "$new"
+      - name: Publish test (signed repository, refusals, pruning)
+        run: docker exec -w /kit adt bash tests/publish-test.sh
+      - name: Release watcher test
+        run: docker exec -w /kit adt bash tests/watch-test.sh
+      - name: Signature verifier test (bad, missing, expired, revoked, other and substituted keys)
+        run: docker exec -w /kit adt bash tests/verify-test.sh
+      - name: Journal of the test machine
+        if: failure()
+        run: docker exec adt journalctl --no-pager -n 200 || true

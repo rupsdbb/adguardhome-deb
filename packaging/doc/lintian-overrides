@@ -1,0 +1,7 @@
+# Private package, not uploaded to Debian: no ITP bug to close. Lintian raises this for the
+# first revision of a version (-1) only; for later revisions it reports the override as unused
+# (info level, which does not stop the build).
+adguardhome: initial-upload-closes-no-bugs
+# AdGuard Home's official release program, signed by AdGuard, is shipped unchanged: a static
+# Go build, not rebuilt by Debian.
+adguardhome: statically-linked-binary [usr/bin/AdGuardHome]

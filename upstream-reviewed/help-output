@@ -1,0 +1,20 @@
+Usage:
+
+AdGuardHome [options]
+
+Options:
+  -c, --config VALUE                 Path to the config file.
+  -w, --work-dir VALUE               Path to the working directory.
+  --web-addr VALUE                   Address to serve the web UI on, in the host:port format.
+  -s, --service VALUE                Service control action: status, install (as a service), uninstall (as a service), start, stop, restart, reload (configuration).
+  -l, --logfile VALUE                Path to log file.  If empty, write to stdout; if "syslog", write to system log.
+  --pidfile VALUE                    Path to a file where PID is stored.
+  --check-config                     Check configuration and exit.
+  --no-check-update                  Don't check for updates.
+  --update                           Update the current binary and restart the service in case it's installed.
+  --local-frontend                   Use local frontend directories.
+  -v, --verbose                      Enable verbose output.
+  --glinet                           Run in GL-Inet compatibility mode.
+  --no-permcheck                     Skip checking and migration of permissions of security-sensitive files.
+  --version                          Show the version and exit.  Show more detailed version description with -v.
+  -h, --help                         Print this help.

@@ -1,0 +1,90 @@
+AdGuard Home for Debian
+=======================
+
+AdGuard Home @ADG_VERSION@: the official release program (@TARBALL@), unchanged. Its
+signature (AdGuardHome.sig) was verified against AdGuard's release key
+@KEY_FPR@.
+
+The service
+-----------
+adguardhome.service runs /usr/bin/AdGuardHome as the adguardhome system user, with only
+the capabilities to bind ports below 1024 (DNS on 53) and to use raw sockets (the optional
+DHCP server). It is enabled and started on the first installation, restarted on upgrades
+while enabled, and never started again after "systemctl disable --now adguardhome".
+
+  systemctl status adguardhome
+  journalctl -fu adguardhome
+
+Updates come through apt only: the service runs with --no-check-update, so the web
+interface offers no update, and the program in /usr/bin cannot be replaced by the service.
+
+First start: the setup wizard
+-----------------------------
+Until the setup is done, AdGuard Home serves its setup wizard on port 3000 of every
+address of this machine: open http://<this machine>:3000/ and choose the addresses and
+ports of the web interface and of the DNS server, and the administrator's name and
+password. Until then anyone who reaches port 3000 can do this, so finish it right after
+installing (or block port 3000 in the firewall meanwhile).
+
+Port 53 must be free: if systemd-resolved runs with its stub listener (127.0.0.53:53),
+let the DNS server listen on specific addresses, not on all of them, or turn the stub
+listener off (DNSStubListener=no in /etc/systemd/resolved.conf).
+
+Settings
+--------
+Every AdGuard Home setting is in AdGuardHome.yaml in the working directory, written by
+AdGuard Home itself (setup wizard, web interface). Edit it by hand only while the service
+is stopped ("systemctl stop adguardhome", edit, "systemctl start adguardhome"): a running
+AdGuard Home rewrites it from memory, and it does not re-read it on a reload signal.
+
+/etc/default/adguardhome holds the settings of the service itself: the working directory
+(ADGUARDHOME_WORKDIR, default /var/lib/adguardhome) and extra command-line options
+(ADGUARDHOME_OPTS). It is written once on the first installation and never touched by
+upgrades (it is not a conffile).
+
+Working directory elsewhere (a data disk)
+-----------------------------------------
+The unit's filesystem is read-only except /var/lib/adguardhome. For another directory:
+
+  install -d -o adguardhome -g adguardhome -m 0700 /srv/adguardhome
+  systemctl edit adguardhome     # add:
+      [Unit]
+      RequiresMountsFor=/srv/adguardhome
+      [Service]
+      ReadWritePaths=/srv/adguardhome
+
+then set ADGUARDHOME_WORKDIR=/srv/adguardhome in /etc/default/adguardhome (move
+AdGuardHome.yaml and data/ there to keep them) and "systemctl restart adguardhome".
+
+HTTPS for the web interface (nginx)
+-----------------------------------
+The package includes an nginx site for the web interface, disabled until you set it up.
+Its settings are in /etc/adguardhome/nginx.env (host name, listen addresses, certificate,
+HSTS); it forwards to the web interface's address in AdGuardHome.yaml (an address on all
+interfaces is reached through 127.0.0.1).
+
+With a certificate of your own: set SERVER_NAME, TLS_CERT and TLS_KEY in nginx.env, then
+
+  adguardhome-nginx enable
+
+With a private CA that your devices already trust (for example mkcert's), setup-tls issues
+the certificate, sets nginx.env and enables the site:
+
+  adguardhome-nginx setup-tls --name adguard.home \
+      --ca ~/.local/share/mkcert/rootCA.pem --ca-key ~/.local/share/mkcert/rootCA-key.pem
+
+The certificate is valid for 397 days. Renew it with "adguardhome-nginx renew" (it
+reissues only within 30 days of expiry), or add --timer to setup-tls to have
+adguardhome-tls-renew.timer do that daily; the CA key must then stay readable where it is.
+"adguardhome-nginx status" shows the state; "adguardhome-nginx disable" turns the site off.
+
+Behind nginx the web interface itself can listen on 127.0.0.1 only: stop the service, set
+"address: 127.0.0.1:3000" (or the port you chose) under http: in AdGuardHome.yaml, start it.
+
+Removing
+--------
+"apt remove adguardhome" stops the service and removes the program; settings and data
+stay. "apt purge" also removes /etc/default/adguardhome, /etc/adguardhome (nginx.env and
+the certificates setup-tls issued) and the nginx site adguardhome-nginx wrote.
+AdGuardHome.yaml with every setting, the query log and statistics (the working directory)
+and the adguardhome user are never removed by the package.

@@ -1,0 +1,22 @@
+Package: adguardhome
+Version: @DEB_VERSION@
+Section: net
+Priority: optional
+Architecture: @DEB_ARCH@
+Installed-Size: @INSTALLED_SIZE@
+Depends: adduser, ca-certificates
+Suggests: nginx, openssl
+Maintainer: @MAINTAINER@
+Homepage: https://github.com/AdguardTeam/AdGuardHome
+Description: network-wide ad and tracker blocking DNS server (AdGuard Home)
+ AdGuard Home @ADG_VERSION@, a DNS server that blocks ads and trackers for every
+ device on the network, with a web interface, DNS-over-HTTPS/TLS/QUIC upstreams
+ and clients, per-client settings and an optional DHCP server. This package
+ holds the official release program, unchanged:
+  @TARBALL@
+ with its signature by AdGuard's release key verified.
+ .
+ Runs as the adguardhome system user in a hardened systemd unit, with updates
+ through apt only (its own updater is off). On first start the setup wizard
+ answers on port 3000. Includes an nginx HTTPS site for the web interface,
+ disabled until set up with adguardhome-nginx.
