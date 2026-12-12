@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# shellcheck shell=bash
 # Release lookup on GitHub, shared by the build, the watcher, the README badge and CI.
 # Sourced; needs curl and python3.
 #

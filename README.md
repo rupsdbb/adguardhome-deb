@@ -85,7 +85,10 @@ checks each of these). If AdGuard ever changes its key, the build stops until yo
 checked the new one and replaced the file.
 
 **Review gate.** A release not yet in `upstream-reviewed/releases` stops the build (exit 3)
-with the link to its release notes. Read them, then
+with the link to its release notes, and with a diff of whatever changed in the upstream files
+below since the newest reviewed release (also in `logs/upstream-drift.diff`): accepting the
+release records them as the new reviewed copies, so check `packaging/` against that diff too.
+Read them, then
 `build-adguardhome-deb.sh <version> --accept-upstream` and commit `upstream-reviewed/` (and
 `README.md`, whose release badge it updates when this is the newest release). A release
 whose `checksums.txt` changed after it was accepted is refused outright, also with
@@ -291,7 +294,8 @@ upgrade you may want to undo.
 `.github/workflows/build.yml` builds the package on GitHub's native amd64 and arm64 runners,
 inside a `debian:trixie` container, so arm64 is checked without arm64 hardware. It runs the
 same `build-adguardhome-deb.sh`, so it does the same checks: checksums, signature, review
-gate, smoke test and Lintian. Each package is then tested on Debian 13: on each runner a
+gate, smoke test and Lintian, plus `tests/review-test.sh`. A lint job runs `bash -n` and
+shellcheck over every script (warnings fail it). Each package is then tested on Debian 13: on each runner a
 Debian 13 container with systemd as PID 1 (`tests/debian13-systemd.Dockerfile`) runs
 `tests/package-test.sh`, `tests/upgrade-test.sh`, `tests/publish-test.sh`,
 `tests/watch-test.sh` and `tests/verify-test.sh`. It runs on pushes to `main`, on pull
@@ -314,6 +318,11 @@ requests, and by hand (Actions → build → Run workflow, optionally with a ver
 
 ## Tests
 
+- `tests/review-test.sh`: the review gate, offline, with stand-in releases signed by a
+  throw-away key in a copy of the kit: an unreviewed release stops, accepting records it and
+  its upstream files, a new release stops with the diff of its changed licence or file list,
+  a release replaced upstream is refused (no sudo once the build tools are installed, no
+  network).
 - `tests/watch-test.sh`: the release watcher and the release list, offline (a local
   `releases.json` in place of GitHub and a stand-in build; no sudo, no network).
 - `tests/verify-test.sh`: the signature check, offline with throw-away keys.
@@ -325,8 +334,8 @@ requests, and by hand (Actions → build → Run workflow, optionally with a ver
   its API, DNS on 127.0.0.1:53 as the unprivileged user, the update check switched off,
   capabilities and sandbox, a hand edit of `AdGuardHome.yaml`, reinstall while enabled and
   disabled, a working directory elsewhere, the nginx site (refusals, HTTPS to the API, HSTS,
-  redirect, foreign site file) and `setup-tls` with renewal, remove and purge. **Test machine
-  only**: needs 127.0.0.1:53 and port 3000 free, and nginx.
+  redirect to the HTTPS port, foreign site file) and `setup-tls` with renewal, remove and
+  purge. **Test machine only**: needs 127.0.0.1:53 and port 3000 free, and nginx.
 - `tests/upgrade-test.sh <old.deb> <new.deb>`: an upgrade as a client sees it, through a
   throw-away signed repository: settings, rules, an edit of `/etc/default/adguardhome` and a
   systemd drop-in survive, the service runs the new program, `dpkg --verify`, no old file

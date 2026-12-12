@@ -305,9 +305,11 @@ bad = False
 for name, versions in sorted(pkgs.items()):
     top = newest(versions)
     for field in ("Depends", "Recommends"):
+        # Plain clauses are grouped per package: "foo (>= 1), foo (<< 2)" needs ONE version of
+        # foo that satisfies both. "a | b": either alternative is enough. A package from
+        # outside this repository (e.g. Debian's) cannot be judged here, so it counts as there.
+        need, alt_clauses = {}, []
         for clause in top.get(field, "").split(","):
-            # "a | b": either alternative is enough. An alternative from outside this
-            # repository (e.g. Debian's) cannot be judged here, so it counts as available.
             alts = []
             for alt in clause.split("|"):
                 m = re.fullmatch(r"\s*([a-z0-9.+-]+)(?::\S+)?\s*(?:\((\S+)\s+(\S+)\))?\s*", alt)
@@ -316,14 +318,26 @@ for name, versions in sorted(pkgs.items()):
                 alts.append(m.groups())
             if not alts or any(dep not in pkgs for dep, _, _ in alts):
                 continue
-            if any(any(op is None or dpkg(p["Version"], OPS[op], v) for p in pkgs[dep]) for dep, op, v in alts):
-                continue
+            if len(alts) == 1:
+                need.setdefault(alts[0][0], []).append(alts[0][1:])
+            else:
+                alt_clauses.append(alts)
+        def ok(p, cons):
+            return all(op is None or dpkg(p["Version"], OPS[op], v) for op, v in cons)
+        def report(want, have):
+            global bad
             bad = True
-            want = " | ".join(f"{dep}" + (f" ({op} {v})" if op else "") for dep, op, v in alts)
-            have = "; ".join(f"{dep} " + ", ".join(sorted(p["Version"] for p in pkgs[dep])) for dep, _, _ in alts)
             print(f"ERROR: {sys.argv[2]}: {name} {top['Version']} {field.lower()} {want}, "
                   f"but this repository would only have {have}. Publish a matching package "
                   f"too (or keep it: a larger --prune-pool).", file=sys.stderr)
+        for dep, cons in sorted(need.items()):
+            if not any(ok(p, cons) for p in pkgs[dep]):
+                report(f"{dep} (" + ", ".join(f"{op} {v}" for op, v in cons if op) + ")",
+                       f"{dep} " + ", ".join(sorted(p["Version"] for p in pkgs[dep])))
+        for alts in alt_clauses:
+            if not any(any(ok(p, [(op, v)]) for p in pkgs[dep]) for dep, op, v in alts):
+                report(" | ".join(f"{dep}" + (f" ({op} {v})" if op else "") for dep, op, v in alts),
+                       "; ".join(f"{dep} " + ", ".join(sorted(p["Version"] for p in pkgs[dep])) for dep, _, _ in alts))
 sys.exit(1 if bad else 0)
 PYEOF
 done
@@ -384,7 +398,7 @@ fi
 
 # Pruned packages go only now that no published index refers to them.
 for f in "${REMOVE[@]}"; do sudo rm -f "$REPO/$f"; done
-stage done
+stage "done"
 
 # Keep the by-hash files of the newest few index generations (old clients may still need them).
 for arch in $ARCHES; do

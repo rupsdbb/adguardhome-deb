@@ -215,6 +215,12 @@ if [ "$ACCEPT" = 1 ]; then
 fi
 pinned=$(awk -v v="$VERSION" '$1 == v { print $2 }' "$PINS" 2>/dev/null || true)
 if [ -z "$pinned" ]; then
+  # Shown with the release notes: what changed in the upstream files since the snapshot of
+  # the newest reviewed release (accepting this one records them as the new snapshot).
+  if [ -f "$REVIEWED/release-files" ] && ! bash "$KIT/lib/drift.sh" compare "$REVIEWED" "$BLD" > "$WS/logs/upstream-drift.diff"; then
+    cat "$WS/logs/upstream-drift.diff"
+    echo "the licence, the file list or the program's options differ from the reviewed snapshot (diff above, also in $WS/logs/upstream-drift.diff): check packaging/ against it as well"
+  fi
   review "release $VERSION is not yet reviewed. Read its release notes:
   https://github.com/AdguardTeam/AdGuardHome/releases/tag/v$VERSION
 then run: build-adguardhome-deb.sh $VERSION --accept-upstream   and commit upstream-reviewed/"

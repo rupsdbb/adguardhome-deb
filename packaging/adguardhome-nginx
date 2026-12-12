@@ -56,7 +56,7 @@ nginx_reload() {
 }
 
 need_root() {  # the settings and keys in /etc/adguardhome are readable by root only
-    [ "$(id -u)" = 0 ] || die "run as root: sudo adguardhome-nginx ${CMD:-$1}"
+    [ "$(id -u)" = 0 ] || die "run as root: sudo adguardhome-nginx $CMD"
 }
 
 load() {
@@ -120,14 +120,17 @@ check_cert() {
 }
 
 render() {
-    local t l https='' http='' hsts='' redirect=''
+    local t l port https='' http='' hsts='' redirect=''
     t=$(cat "$TEMPLATE")
     for l in ${LISTEN_HTTPS//,/ }; do https+="    listen $l ssl;"$'\n'; done
     https=${https%$'\n'}
     [ "$HSTS_MAX_AGE" = 0 ] || hsts="    add_header Strict-Transport-Security \"max-age=$HSTS_MAX_AGE\" always;"
     if [ -n "$LISTEN_HTTP" ]; then
+        # to the port of the first HTTPS listen value (none in the URL for 443)
+        l=${LISTEN_HTTPS%%,*}; port=${l##*:}; [[ $l == *:* ]] || port=$l
+        [ "$port" = 443 ] && port='' || port=:$port
         for l in ${LISTEN_HTTP//,/ }; do http+="    listen $l;"$'\n'; done
-        redirect=$'\n'"server {"$'\n'"$http    server_name $SERVER_NAME;"$'\n'"    return 301 https://\$host\$request_uri;"$'\n'"}"
+        redirect=$'\n'"server {"$'\n'"$http    server_name $SERVER_NAME;"$'\n'"    return 301 https://\$host$port\$request_uri;"$'\n'"}"
     fi
     t=${t//%LISTEN_HTTPS%/$https}; t=${t//%SERVER_NAME%/$SERVER_NAME}
     t=${t//%TLS_CERT%/$TLS_CERT}; t=${t//%TLS_KEY%/$TLS_KEY}

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build the adguardhome package on amd64 and arm64 (Debian 13 containers on GitHub's native
 # runners), then test it on Debian 13 with systemd: installation and service lifecycle, an
-# upgrade through a signed APT repository, the publish script and the release watcher.
+# upgrade through a signed APT repository, the publish script and the release watcher; the
+# lint job runs shellcheck over every script.
 # Never publishes.
 #
 # The release built is the newest one accepted in upstream-reviewed/releases (or the version
@@ -28,6 +29,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    name: shell syntax and shellcheck
+    runs-on: ubuntu-24.04
+    container:
+      image: debian:trixie
+    steps:
+      - name: Tools
+        run: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends shellcheck >/dev/null
+      - uses: actions/checkout@v7
+      - name: Syntax
+        run: |
+          set -e
+          for f in *.sh lib/*.sh tests/*.sh packaging/adguardhome-nginx; do bash -n "$f"; done
+          for f in packaging/DEBIAN/postinst packaging/DEBIAN/prerm packaging/DEBIAN/postrm; do sh -n "$f"; done
+      - name: shellcheck (warnings and errors fail; style notes are shown)
+        run: |
+          shellcheck -x *.sh lib/*.sh tests/*.sh packaging/adguardhome-nginx packaging/DEBIAN/* || true
+          shellcheck -S warning -x *.sh lib/*.sh tests/*.sh packaging/adguardhome-nginx packaging/DEBIAN/*
+
   build:
     name: build (${{ matrix.arch }})
     strategy:
@@ -100,6 +120,8 @@ jobs:
           b=$(sha256sum ../ws2/out/adguardhome_"$v"-*.deb | cut -d' ' -f1)
           echo "first build:  $a"; echo "second build: $b"
           [ "$a" = "$b" ] || { echo "::error::two builds of the same inputs differ"; exit 1; }
+      - name: Review gate test (stand-in releases signed with a throwaway key)
+        run: bash tests/review-test.sh
       - name: Lintian report
         if: always()
         run: cat ../ws/out/*.lintian 2>/dev/null || true

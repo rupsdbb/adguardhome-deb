@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2024  # the logs of sudo commands are meant to be files of the user running the test
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Lifecycle test of the installed adguardhome package: maintainer scripts, the service, its
 # capabilities and sandbox, the setup wizard, DNS on port 53, updates through apt only, a
@@ -135,7 +136,7 @@ c=(curl -fsS -k -m 5 -u admin:package-test-password --resolve adg.test:8443:127.
 t "HTTPS through nginx reaches the API (version v$v)" bash -c "${c[*]} https://adg.test:8443/control/status | grep -q '\"version\":\"v$v\"'"
 t "HTTPS serves the login page" bash -c "curl -fsS -k -m 5 --resolve adg.test:8443:127.0.0.1 https://adg.test:8443/login.html | grep -qi '<html'"
 t "HSTS header sent" bash -c "curl -sS -k -D - -o /dev/null --resolve adg.test:8443:127.0.0.1 https://adg.test:8443/login.html | grep -qi '^strict-transport-security: max-age=31536000'"
-t "HTTP redirects to HTTPS" bash -c "curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' --resolve adg.test:8080:127.0.0.1 http://adg.test:8080/x | grep -qx '301 https://adg.test/x'"
+t "HTTP redirects to HTTPS on its port (8443)" bash -c "curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' --resolve adg.test:8080:127.0.0.1 http://adg.test:8080/x | grep -qx '301 https://adg.test:8443/x'"
 sudo sed -i 's/^HSTS_MAX_AGE=.*/HSTS_MAX_AGE=bad/' $NG
 cp_site=$(cat /etc/nginx/sites-available/adguardhome)
 t "invalid settings refused, site unchanged" bash -c "! sudo adguardhome-nginx enable && [ \"\$(cat /etc/nginx/sites-available/adguardhome)\" = \"\$0\" ]" "$cp_site"

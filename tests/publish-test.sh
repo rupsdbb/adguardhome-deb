@@ -28,11 +28,12 @@ pub() { "$PUB" --repo "$R" --keyring "$K" --dist trixie "$@" > "$OUT" 2>&1; }
 said() { grep -q -- "$1" "$OUT"; }
 state() { sha256sum "$R/dists/trixie/InRelease" | cut -d' ' -f1; find "$R/pool" -type f | sort; }
 # fake <package> <version> <arch> [variant]: a small package with the real packages' relations
+# (FAKE_DEPENDS replaces its Depends field)
 fake() {
   local p=$1 v=$2 a=$3 d=$T/b/$1-$2-$3
   rm -rf "$d"; mkdir -p "$d/DEBIAN" "$d/usr/share/doc/$p"
-  printf 'Package: %s\nVersion: %s\nArchitecture: %s\nMaintainer: Test <test@example.invalid>\nDepends: libc6\nDescription: stand-in for %s\n test package\n' \
-    "$p" "$v" "$a" "$p" > "$d/DEBIAN/control"
+  printf 'Package: %s\nVersion: %s\nArchitecture: %s\nMaintainer: Test <test@example.invalid>\nDepends: %s\nDescription: stand-in for %s\n test package\n' \
+    "$p" "$v" "$a" "${FAKE_DEPENDS:-libc6}" "$p" > "$d/DEBIAN/control"
   echo "${4:-}" > "$d/usr/share/doc/$p/variant"
   local f=$T/debs/${p}_${v}_$a.deb
   dpkg-deb --root-owner-group -b "$d" "$f" >/dev/null
@@ -112,6 +113,10 @@ C=$(fake adguardhome 1.0-1 amd64 changed)
 refused "different content under a published name" "different content" "$C"
 B2=$(fake adguardhome 1.1-1 amd64)
 refused "a missing file" "not found" "$T/debs/nonexistent.deb"
+H=$(FAKE_DEPENDS='adguardhome (>= 1.1), adguardhome (<< 1.2)' fake adghelper 1.0-1 amd64)
+refused "a dependency range that no single version satisfies (1.0-1 and 1.3-1 only)" "adghelper 1.0-1 depends adguardhome (>= 1.1, << 1.2)" "$H" "$(fake adguardhome 1.3-1 amd64)"
+H=$(FAKE_DEPENDS='adguardhome (>= 5) | adghelper (>= 2)' fake adgextra 1.0-1 amd64)
+refused "alternatives none of which this repository has" "adgextra 1.0-1 depends adguardhome (>= 5) | adghelper (>= 2)" "$H" "$(fake adghelper 1.0-1 amd64)"
 t "--prune-pool 1 is refused" bash -c "! '$PUB' --repo '$R' --keyring '$K' --prune-pool 1 >/dev/null 2>&1"
 exec 7<"/run/lock/adguardhome-deb-publish-$(printf '%s' "$(realpath -m "$R")" | sha256sum | cut -c1-16).lock"
 flock 7
