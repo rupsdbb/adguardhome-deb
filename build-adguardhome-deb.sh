@@ -330,7 +330,7 @@ rm -rf "$ST"; mkdir -p "$ST/DEBIAN"
 D=$ST/usr/share/doc/adguardhome
 install -d -m 0755 "$ST/usr/bin" "$ST/usr/sbin" "$ST/usr/share/man/man1" "$ST/usr/share/man/man8" \
   "$ST/usr/share/adguardhome" "$D" "$ST/usr/share/lintian/overrides" "$ST/usr/lib/systemd/system"
-install -m 0755 "$BLD/AdGuardHome" "$ST/usr/bin/AdGuardHome"
+install -m 0755 "$BLD/AdGuardHome" "$ST/usr/bin/adguardhome"
 install -m 0755 "$KIT/packaging/adguardhome-nginx" "$ST/usr/sbin/adguardhome-nginx"
 for u in adguardhome.service adguardhome-tls-renew.service adguardhome-tls-renew.timer; do
   install -m 0644 "$KIT/packaging/$u" "$ST/usr/lib/systemd/system/$u"
@@ -347,13 +347,13 @@ install -m 0644 "$KIT/packaging/doc/lintian-overrides" "$ST/usr/share/lintian/ov
 # programs, on this build machine only; found through PATH, so that the usage line AdGuard
 # Home prints names the program, not the build directory.
 PATH=$ST/usr/bin:$PATH help2man --no-info --no-discard-stderr --version-string="$VERSION" \
-    -n "network-wide ad and tracker blocking DNS server" AdGuardHome \
-  | gzip -9n > "$ST/usr/share/man/man1/AdGuardHome.1.gz" || die "help2man failed for AdGuardHome"
-! zcat "$ST/usr/share/man/man1/AdGuardHome.1.gz" | grep -qF "$WS" || die "the manual page names the build directory"
+    -n "network-wide ad and tracker blocking DNS server" adguardhome \
+  | gzip -9n > "$ST/usr/share/man/man1/adguardhome.1.gz" || die "help2man failed for adguardhome"
+! zcat "$ST/usr/share/man/man1/adguardhome.1.gz" | grep -qF "$WS" || die "the manual page names the build directory"
 help2man --no-info --no-discard-stderr --version-string="$DEB_VERSION" -s 8 \
     -n "manage the nginx site and TLS certificate of AdGuard Home" "$ST/usr/sbin/adguardhome-nginx" \
   | gzip -9n > "$ST/usr/share/man/man8/adguardhome-nginx.8.gz" || die "help2man failed for adguardhome-nginx"
-for m in man1/AdGuardHome.1.gz man8/adguardhome-nginx.8.gz; do
+for m in man1/adguardhome.1.gz man8/adguardhome-nginx.8.gz; do
   zcat "$ST/usr/share/man/$m" | grep -q '^\.SH' || die "empty manual page $m"
 done
 find "$ST" -type d -exec chmod 0755 {} +
@@ -368,7 +368,7 @@ if command -v systemd-analyze >/dev/null; then
   for u in adguardhome.service adguardhome-tls-renew.service adguardhome-tls-renew.timer; do
     ua=$(systemd-analyze verify "$ST/usr/lib/systemd/system/$u" 2>&1 \
          | grep -v -E -e ': Command /usr/s?bin/[A-Za-z-]+ is not executable: No such file or directory$' \
-                       -e ": Command 'man AdGuardHome\\(1\\)' failed with code [0-9]+$" \
+                       -e ": Command 'man adguardhome\\(1\\)' failed with code [0-9]+$" \
                        -e 'adguardhome-tls-renew.service: Unit (is|has) .*' || true)
     if [ -n "$ua" ]; then echo "systemd-analyze verify $u (not fatal):"; sed 's/^/  /' <<<"$ua"; else echo "systemd-analyze verify: $u OK"; fi
   done

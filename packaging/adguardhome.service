@@ -4,7 +4,7 @@
 # (systemctl edit adguardhome), as upgrades replace this file.
 [Unit]
 Description=AdGuard Home (network-wide ad and tracker blocking DNS server)
-Documentation=man:AdGuardHome(1) file:///usr/share/doc/adguardhome/README.Debian
+Documentation=man:adguardhome(1) file:///usr/share/doc/adguardhome/README.Debian
 # DNS and the web interface may be bound to an address of a network interface.
 After=network-online.target
 Wants=network-online.target
@@ -22,7 +22,7 @@ Environment=ADGUARDHOME_WORKDIR=/var/lib/adguardhome
 Environment=ADGUARDHOME_OPTS=
 EnvironmentFile=-/etc/default/adguardhome
 # --no-check-update: the program is the package's; updates come through apt only.
-ExecStart=/usr/bin/AdGuardHome --no-check-update --work-dir ${ADGUARDHOME_WORKDIR} $ADGUARDHOME_OPTS
+ExecStart=/usr/bin/adguardhome --no-check-update --work-dir ${ADGUARDHOME_WORKDIR} $ADGUARDHOME_OPTS
 # No ExecReload: AdGuard Home logs a SIGHUP but does not apply changes of AdGuardHome.yaml
 # with it (tested with 1.0.2): edit the file while the service is stopped.
 Restart=on-failure

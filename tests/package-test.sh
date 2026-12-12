@@ -62,9 +62,9 @@ t "runs as adguardhome, not root" bash -c "[ \"\$(ps -o user= -p \$(systemctl sh
 t "with --no-check-update and the working directory" bash -c "tr '\0' ' ' < /proc/\$(systemctl show -P MainPID adguardhome)/cmdline | grep -q -- '--no-check-update --work-dir /var/lib/adguardhome'"
 t "capabilities: only NET_BIND_SERVICE and NET_RAW" bash -c "[ \"\$(systemctl show -P CapabilityBoundingSet adguardhome)\" = 'cap_net_bind_service cap_net_raw' ]"
 t "sandbox: ProtectSystem=strict, NoNewPrivileges" bash -c "[ \"\$(systemctl show -P ProtectSystem adguardhome)\" = strict ] && [ \"\$(systemctl show -P NoNewPrivileges adguardhome)\" = yes ]"
-t "manual pages installed" bash -c "[ -f /usr/share/man/man1/AdGuardHome.1.gz ] && [ -f /usr/share/man/man8/adguardhome-nginx.8.gz ]"
+t "manual pages installed" bash -c "[ -f /usr/share/man/man1/adguardhome.1.gz ] && [ -f /usr/share/man/man8/adguardhome-nginx.8.gz ]"
 t "upstream changelog installed" test -f /usr/share/doc/adguardhome/changelog.gz
-t "AdGuardHome --version reports $v" bash -c "AdGuardHome --version | grep -qx 'AdGuard Home, version v$v'"
+t "adguardhome --version reports $v" bash -c "adguardhome --version | grep -qx 'AdGuard Home, version v$v'"
 t "dpkg --verify clean" bash -c "[ -z \"\$(dpkg --verify adguardhome)\" ]"
 
 section "2. Setup through the wizard, DNS on port 53"

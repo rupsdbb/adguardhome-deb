@@ -8,6 +8,6 @@
 # writable (see /usr/share/doc/adguardhome/README.Debian).
 ADGUARDHOME_WORKDIR=/var/lib/adguardhome
 
-# More command-line options (AdGuardHome --help), e.g. --verbose. The service always runs
+# More command-line options (adguardhome --help), e.g. --verbose. The service always runs
 # with --no-check-update: updates come through apt, never from AdGuard Home itself.
 ADGUARDHOME_OPTS=

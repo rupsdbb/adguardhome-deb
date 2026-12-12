@@ -4,4 +4,4 @@
 adguardhome: initial-upload-closes-no-bugs
 # AdGuard Home's official release program, signed by AdGuard, is shipped unchanged: a static
 # Go build, not rebuilt by Debian.
-adguardhome: statically-linked-binary [usr/bin/AdGuardHome]
+adguardhome: statically-linked-binary [usr/bin/adguardhome]

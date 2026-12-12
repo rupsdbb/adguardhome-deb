@@ -64,8 +64,8 @@ t "apt sees $NEWV as the candidate" bash -c "sudo apt-get update -qq && apt-cach
 t "apt-get upgrade installs it" bash -c "sudo env DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -qq && [ \"\$(dpkg-query -W -f='\${Version}' adguardhome)\" = '$NEWV' ]"
 t "  the old version stays available for a rollback" bash -c "apt-cache madison adguardhome | grep -q ' $OLDV '"
 t "  service restarted (new process)" bash -c "for _ in \$(seq 60); do systemctl is-active --quiet adguardhome && [ \"\$(systemctl show -P MainPID adguardhome)\" != '$PID1' ] && exit 0; sleep 1; done; exit 1"
-want=$(dpkg-deb --fsys-tarfile "$NEW" | tar -xO ./usr/bin/AdGuardHome | sha256sum | cut -d' ' -f1)
-t "  the running AdGuardHome is the new package's program" bash -c "[ \"\$(sudo sha256sum /proc/\$(systemctl show -P MainPID adguardhome)/exe | cut -d' ' -f1)\" = '$want' ]"
+want=$(dpkg-deb --fsys-tarfile "$NEW" | tar -xO ./usr/bin/adguardhome | sha256sum | cut -d' ' -f1)
+t "  the running adguardhome is the new package's program" bash -c "[ \"\$(sudo sha256sum /proc/\$(systemctl show -P MainPID adguardhome)/exe | cut -d' ' -f1)\" = '$want' ]"
 t "  /etc/default/adguardhome unchanged (administrator's edit kept)" bash -c "[ \"\$(sha256sum $DEF | cut -d' ' -f1)\" = '$DEF_SUM' ]"
 t "  systemd drop-in kept and in effect" bash -c "systemctl show -P Environment adguardhome | grep -q UPGRADE_TEST=kept"
 t "  settings kept: no setup wizard, new version, rules still answer" bash -c "for _ in \$(seq 30); do A get $WEB /control/status 2>/dev/null | grep -q '\"version\":\"v${NEWV%-*}\"' && break; sleep 1; done; ! ss -Hlnt | awk '{print \$4}' | grep -qE ':3000\$' && A get $WEB /control/status | grep -q '\"version\":\"v${NEWV%-*}\"' && answers blocked.upgrade.test 0.0.0.0"

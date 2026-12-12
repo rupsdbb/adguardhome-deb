@@ -11,9 +11,9 @@
 set -euo pipefail
 ST=$1; WANT=$2
 fail() { echo "SMOKE FAIL: $*" >&2; exit 1; }
-B=$ST/usr/bin/AdGuardHome
-[ -x "$B" ] || fail "no executable usr/bin/AdGuardHome"
-file -b "$B" | grep -q 'statically linked' || fail "AdGuardHome is not a static executable: $(file -b "$B")"
+B=$ST/usr/bin/adguardhome
+[ -x "$B" ] || fail "no executable usr/bin/adguardhome"
+file -b "$B" | grep -q 'statically linked' || fail "adguardhome is not a static executable: $(file -b "$B")"
 "$B" --version 2>&1 | grep -qx "AdGuard Home, version v$WANT" || fail "--version does not report v$WANT: $("$B" --version 2>&1)"
 echo "version: $("$B" --version 2>&1)"
 
@@ -82,7 +82,7 @@ python3 -I "$T/check.py" "$WANT" "$T/w"
 grep -q 'blocked.smoke.test' "$T/w/AdGuardHome.yaml" || { echo "the rule was not saved"; exit 1; }
 kill -TERM $pid
 for _ in $(seq 30); do kill -0 $pid 2>/dev/null || { wait $pid && rc=0 || rc=$?; trap - EXIT; echo "stopped (exit $rc)"; exit 0; }; sleep 1; done
-echo "AdGuardHome did not stop on SIGTERM"; exit 1
+echo "adguardhome did not stop on SIGTERM"; exit 1
 EOS
 rc=0
 out=$(cd "$T" && HOME=$T timeout 180 unshare -rn bash "$T/run.sh" "$B" "$T" "$WANT" 2>&1) || rc=$?

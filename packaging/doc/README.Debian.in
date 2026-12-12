@@ -7,7 +7,7 @@ signature (AdGuardHome.sig) was verified against AdGuard's release key
 
 The service
 -----------
-adguardhome.service runs /usr/bin/AdGuardHome as the adguardhome system user, with only
+adguardhome.service runs /usr/bin/adguardhome as the adguardhome system user, with only
 the capabilities to bind ports below 1024 (DNS on 53) and to use raw sockets (the optional
 DHCP server). It is enabled and started on the first installation, restarted on upgrades
 while enabled, and never started again after "systemctl disable --now adguardhome".

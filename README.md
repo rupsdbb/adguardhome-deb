@@ -23,13 +23,13 @@ Other machines use the repository over HTTP: see "Clients on other machines" bel
 
 | Package | Architecture | Contents |
 |---|---|---|
-| `adguardhome` | amd64 / arm64 (the build machine's) | `/usr/bin/AdGuardHome` (the release program); `adguardhome.service` (user `adguardhome`, only the capabilities to bind port 53 and for DHCP, hardened); service settings `/etc/default/adguardhome`; working directory (`AdGuardHome.yaml`, query log, statistics) `/var/lib/adguardhome`; `adguardhome-nginx` and a disabled nginx HTTPS site for the web interface, with certificate issuing from your own CA and an optional renewal timer; manual pages. |
+| `adguardhome` | amd64 / arm64 (the build machine's) | `/usr/bin/adguardhome` (the release program); `adguardhome.service` (user `adguardhome`, only the capabilities to bind port 53 and for DHCP, hardened); service settings `/etc/default/adguardhome`; working directory (`AdGuardHome.yaml`, query log, statistics) `/var/lib/adguardhome`; `adguardhome-nginx` and a disabled nginx HTTPS site for the web interface, with certificate issuing from your own CA and an optional renewal timer; manual pages. |
 
 ## Why the release program, not a build from source
 
 AdGuard signs each release program with its release key. Shipping exactly that file keeps
-the signature meaningful: anyone can check that `/usr/bin/AdGuardHome` is the file AdGuard
-signed (`gpg --verify AdGuardHome.sig /usr/bin/AdGuardHome` with the `.sig` from the release
+the signature meaningful: anyone can check that `/usr/bin/adguardhome` is the file AdGuard
+signed (`gpg --verify AdGuardHome.sig /usr/bin/adguardhome` with the `.sig` from the release
 tarball). A build from source on the build machine would give a program nobody else has
 checked. The program is a static Go build, so it needs nothing but the kernel; Lintian's
 `statically-linked-binary` is overridden for it.
@@ -94,7 +94,7 @@ Read them, then
 whose `checksums.txt` changed after it was accepted is refused outright, also with
 `--accept-upstream`. The build also stops when one of these changed since the last review
 (diff in `logs/upstream-drift.diff`): the licence (`LICENSE.txt`), the tarball's file list,
-or the program's command-line options (`AdGuardHome --help`, which `adguardhome.service`
+or the program's command-line options (`adguardhome --help`, which `adguardhome.service`
 and `/etc/default/adguardhome` rely on). These are recorded for the newest accepted release
 only: accepting an older release (a rollback target, the start of the upgrade test) records
 it in `releases` and leaves them as they are, and building it skips that comparison.
@@ -275,7 +275,7 @@ can.
   working directory (all of AdGuard Home's settings, query log, statistics) and the
   `adguardhome` user are never removed by the package.
 
-Details: `/usr/share/doc/adguardhome/README.Debian`, `man AdGuardHome`,
+Details: `/usr/share/doc/adguardhome/README.Debian`, `man adguardhome`,
 `man adguardhome-nginx`.
 
 ## Rollback
