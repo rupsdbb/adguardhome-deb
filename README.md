@@ -269,6 +269,19 @@ can.
   own, or let `adguardhome-nginx setup-tls --name adguard.home --ca rootCA.pem --ca-key
   rootCA-key.pem [--timer]` issue one from a CA your devices trust (e.g. mkcert's). The site
   forwards to the web interface's address in `AdGuardHome.yaml`.
+- Better: keep your root CA key off the server. Make an intermediate CA for it (signed by
+  your root, `pathlen:0`) and give that to `setup-tls --ca` / `--ca-key`, with the root
+  certificate as `--root` (required; each new certificate is checked up to it as devices
+  check it, before anything changes; `--chain` adds certificates between the two). The site
+  serves the certificate plus the intermediate, and devices still trust only the root; a
+  stolen server gives away only the intermediate. mkcert's root can't do this: it is made
+  with `pathlen:0`, so devices reject anything below an intermediate of it (`setup-tls`
+  refuses).
+- Each issued pair goes into its own directory under `/etc/adguardhome/tls/versions/`, taken
+  into use by switching one `current` symlink: a crash never pairs a new key with an old
+  certificate, a pair nginx rejects is switched back, only the pair in use is kept, and the
+  timer and a manual run never interleave (lock). Pairs from older package versions are
+  moved into this layout by the next renewal, not by the upgrade.
 - Upgrades restart an enabled service; `systemctl disable --now adguardhome` is respected.
 - `apt remove` stops the service and keeps settings and data; `apt purge` also removes
   `/etc/default/adguardhome`, `/etc/adguardhome` and the nginx site the tool wrote. The
@@ -334,8 +347,12 @@ requests, and by hand (Actions → build → Run workflow, optionally with a ver
   its API, DNS on 127.0.0.1:53 as the unprivileged user, the update check switched off,
   capabilities and sandbox, a hand edit of `AdGuardHome.yaml`, reinstall while enabled and
   disabled, a working directory elsewhere, the nginx site (refusals, HTTPS to the API, HSTS,
-  redirect to the HTTPS port, foreign site file) and `setup-tls` with renewal, remove and
-  purge. **Test machine only**: needs 127.0.0.1:53 and port 3000 free, and nginx.
+  redirect to the HTTPS port, foreign site file), `setup-tls` and renewal (also from
+  intermediates one and two levels deep with `--root`/`--chain`; refusing a missing or wrong
+  `--root` and a `pathlen:0` root as mkcert makes), renewal failures that must keep the pair
+  in use (wrong CA key, nginx rejecting the site, a concurrent run, an interrupted run), the
+  move from the older flat layout, `renew` argument checks, `enable` without openssl, remove
+  and purge. **Test machine only**: needs 127.0.0.1:53 and port 3000 free, and nginx.
 - `tests/upgrade-test.sh <old.deb> <new.deb>`: an upgrade as a client sees it, through a
   throw-away signed repository: settings, rules, an edit of `/etc/default/adguardhome` and a
   systemd drop-in survive, the service runs the new program, `dpkg --verify`, no old file

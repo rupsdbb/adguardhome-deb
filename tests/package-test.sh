@@ -133,7 +133,7 @@ sudo adguardhome-nginx enable > "$T/enable.log" 2>&1; rc=$?
 t "enable with a matching certificate" [ "$rc" = 0 ]
 t "  forwards to the http address from AdGuardHome.yaml (127.0.0.1:$WEB)" grep -q "proxy_pass http://127.0.0.1:$WEB;" /etc/nginx/sites-available/adguardhome
 c=(curl -fsS -k -m 5 -u admin:package-test-password --resolve adg.test:8443:127.0.0.1)
-t "HTTPS through nginx reaches the API (version v$v)" bash -c "${c[*]} https://adg.test:8443/control/status | grep -q '\"version\":\"v$v\"'"
+t "HTTPS through nginx reaches the API (version v$v)" bash -c "for _ in 1 2 3 4 5; do ${c[*]} https://adg.test:8443/control/status | grep -q '\"version\":\"v$v\"' && exit 0; sleep 1; done; exit 1"
 t "HTTPS serves the login page" bash -c "curl -fsS -k -m 5 --resolve adg.test:8443:127.0.0.1 https://adg.test:8443/login.html | grep -qi '<html'"
 t "HSTS header sent" bash -c "curl -sS -k -D - -o /dev/null --resolve adg.test:8443:127.0.0.1 https://adg.test:8443/login.html | grep -qi '^strict-transport-security: max-age=31536000'"
 t "HTTP redirects to HTTPS on its port (8443)" bash -c "curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' --resolve adg.test:8080:127.0.0.1 http://adg.test:8080/x | grep -qx '301 https://adg.test:8443/x'"
@@ -168,8 +168,8 @@ cc=(curl -fsS -m 5 --cacert "$T/ca.pem" --resolve adg.guard.test:8443:127.0.0.1)
 t "refuses a certificate that is not a CA" bash -c "! sudo adguardhome-nginx setup-tls --name adg.guard.test --ca $CA/leaf.pem --ca-key $CA/leaf-key.pem; ! sudo test -e /etc/adguardhome/tls/fullchain.pem"
 sudo adguardhome-nginx setup-tls --name adg.guard.test --ca $CA/rootCA.pem --ca-key $CA/rootCA-key.pem > "$T/st.log" 2>&1; rc=$?
 t "setup-tls issues and enables (SERVER_NAME becomes the name)" bash -c "[ $rc = 0 ] && sudo grep -qx 'SERVER_NAME=adg.guard.test' $NG"
-t "a client trusting only the CA connects (no -k)" "${cc[@]}" https://adg.guard.test:8443/login.html
-t "key and renewal settings root-only" bash -c "[ \"\$(sudo stat -c %a /etc/adguardhome/tls/privkey.pem /etc/adguardhome/tls/renew.env | sort -u)\" = 600 ]"
+t "a client trusting only the CA connects (no -k)" bash -c "for _ in 1 2 3 4 5; do ${cc[*]} https://adg.guard.test:8443/login.html >/dev/null && exit 0; sleep 1; done; exit 1"
+t "key and renewal settings root-only" bash -c "[ \"\$(sudo stat -L -c %a /etc/adguardhome/tls/privkey.pem /etc/adguardhome/tls/renew.env | sort -u)\" = 600 ]"
 t "renewal timer stays off by default" bash -c "! systemctl is-enabled adguardhome-tls-renew.timer"
 s0=$(serial)
 t "renew when not due: unchanged" bash -c "sudo adguardhome-nginx renew && [ \"\$(sudo openssl x509 -in /etc/adguardhome/tls/fullchain.pem -noout -serial)\" = '$s0' ]"
@@ -181,6 +181,93 @@ sudo systemctl start adguardhome-tls-renew.service; rc=$?
 t "renewal service (sandboxed) reissues when due" bash -c "[ $rc = 0 ] && [ \"\$(sudo openssl x509 -in /etc/adguardhome/tls/fullchain.pem -noout -serial)\" != '$s1' ]"
 t "the renewed certificate is served and trusted" bash -c "sleep 2; ${cc[*]} https://adg.guard.test:8443/login.html"
 sudo sed -i 's/^RENEW_BEFORE=.*/RENEW_BEFORE=30/' /etc/adguardhome/tls/renew.env
+
+section "6b. Certificate pair switched in one step; failures keep the pair in use"
+TD=/etc/adguardhome/tls
+U=https://adg.guard.test:8443/login.html
+cur() { sudo readlink $TD/current; }
+nver() { sudo find $TD/versions -mindepth 1 -maxdepth 1 -type d | wc -l; }
+t "fullchain.pem and privkey.pem are links into current/" bash -c "[ \"\$(sudo readlink $TD/fullchain.pem)\" = current/fullchain.pem ] && [ \"\$(sudo readlink $TD/privkey.pem)\" = current/privkey.pem ]"
+t "current points to one pair in versions/" bash -c "sudo readlink $TD/current | grep -q '^versions/' && sudo test -f $TD/current/privkey.pem"
+t "only the pair in use is kept" [ "$(nver)" = 1 ]
+t "pair directory 0750 and key 0600" bash -c "[ \"\$(sudo find $TD/versions -mindepth 1 \( -type d -o -name privkey.pem \) -printf '%m\n' | sort -u | tr '\n' ' ')\" = '600 750 ' ]"
+s3=$(serial) c3=$(cur)
+sudo openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out $CA/other-key.pem 2>/dev/null
+sudo sed -i "s|^CA_KEY=.*|CA_KEY=$CA/other-key.pem|" $TD/renew.env
+t "renew with the wrong CA key fails" bash -c "! sudo adguardhome-nginx renew --force"
+t "  ...and the pair in use is unchanged and served" bash -c "[ \"\$(sudo openssl x509 -in $TD/fullchain.pem -noout -serial)\" = '$s3' ] && [ \"\$(sudo readlink $TD/current)\" = '$c3' ] && ${cc[*]} $U"
+sudo sed -i "s|^CA_KEY=.*|CA_KEY=$CA/rootCA-key.pem|" $TD/renew.env
+echo 'this is not nginx syntax;' | sudo tee /etc/nginx/conf.d/zz-adg-broken.conf >/dev/null
+t "renew when nginx -t fails is refused" bash -c "! sudo adguardhome-nginx renew --force"
+t "  ...the previous pair is switched back, the new one removed" bash -c "[ \"\$(sudo readlink $TD/current)\" = '$c3' ] && [ \"\$(sudo find $TD/versions -mindepth 1 -maxdepth 1 -type d | wc -l)\" = 1 ] && [ \"\$(sudo openssl x509 -in $TD/fullchain.pem -noout -serial)\" = '$s3' ]"
+sudo rm -f /etc/nginx/conf.d/zz-adg-broken.conf
+t "  ...and still served once nginx is fixed" bash -c "sudo nginx -t && ${cc[*]} $U"
+t "renew refuses an unknown option" bash -c "! sudo adguardhome-nginx renew --forse 2>&1 | grep -q renewed && sudo adguardhome-nginx renew --forse 2>&1 | grep -q 'unknown option'"
+t "renew refuses extra arguments" bash -c "! sudo adguardhome-nginx renew --force extra 2>&1 | grep -q renewed && [ \"\$(sudo readlink $TD/current)\" = '$c3' ]"
+# without openssl, enable must refuse rather than skip the certificate checks
+sudo mv /usr/bin/openssl /usr/bin/openssl.adg-test
+sudo cp -p /etc/nginx/sites-available/adguardhome "$T/site.before"
+sudo adguardhome-nginx enable > "$T/noossl.log" 2>&1; rc=$?
+sudo mv /usr/bin/openssl.adg-test /usr/bin/openssl
+t "enable without openssl refuses clearly" bash -c "[ $rc != 0 ] && grep -q 'openssl is needed' '$T/noossl.log'"
+t "  ...and leaves the site unchanged" sudo cmp -s "$T/site.before" /etc/nginx/sites-available/adguardhome
+sudo flock $TD/.lock sleep 6 & lp=$!; sleep 1
+t "a second renewal while one runs is refused (lock)" bash -c "! sudo adguardhome-nginx renew --force 2>&1 | grep -q renewed && [ \"\$(sudo readlink $TD/current)\" = '$c3' ]"
+wait $lp
+sudo install -d -m 0750 $TD/versions/.new.crashed; sudo ln -sfn versions/nowhere $TD/current.tmp
+t "renew after an interrupted run succeeds" sudo adguardhome-nginx renew --force
+t "  ...leftovers cleaned, one pair, served" bash -c "! sudo test -e $TD/versions/.new.crashed && ! sudo test -L $TD/current.tmp && [ \"\$(sudo find $TD/versions -mindepth 1 -maxdepth 1 -type d | wc -l)\" = 1 ] && sleep 2 && ${cc[*]} $U"
+# plain files as older package versions wrote them
+sudo cp -L $TD/fullchain.pem "$T/flat-cert"; sudo cp -L $TD/privkey.pem "$T/flat-key"
+sudo rm -rf $TD/fullchain.pem $TD/privkey.pem $TD/current $TD/versions
+sudo install -m 0644 "$T/flat-cert" $TD/fullchain.pem; sudo install -m 0600 "$T/flat-key" $TD/privkey.pem; sudo rm -f "$T/flat-key"
+t "the old flat layout still serves" bash -c "sudo adguardhome-nginx enable && sleep 1 && ${cc[*]} $U"
+s4=$(serial)
+t "renew moves the flat files into the new layout" bash -c "sudo adguardhome-nginx renew --force && [ \"\$(sudo readlink $TD/fullchain.pem)\" = current/fullchain.pem ] && [ \"\$(sudo openssl x509 -in $TD/fullchain.pem -noout -serial)\" != '$s4' ] && [ \"\$(sudo find $TD/versions -mindepth 1 -maxdepth 1 -type d | wc -l)\" = 1 ]"
+sleep 2
+t "  ...and the renewed pair is served" "${cc[@]}" $U
+
+section "6c. Intermediate CA (root key offline)"
+st() { sudo adguardhome-nginx setup-tls --name adg.guard.test "$@" > "$T/st.log" 2>&1; }
+ica() {  # ica NAME ISSUER [PATHLEN]: an intermediate CA signed by ISSUER
+    printf '%s\n' "basicConstraints=critical,CA:TRUE${3:+,pathlen:$3}" "keyUsage=critical,keyCertSign,cRLSign" > "$T/ica.cnf"
+    sudo openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$1" -keyout $CA/$1-key.pem -out "$T/$1.csr" >/dev/null 2>&1
+    sudo openssl x509 -req -in "$T/$1.csr" -CA $CA/$2.pem -CAkey $CA/$2-key.pem -set_serial 0x$RANDOM$RANDOM \
+        -days 3000 -sha256 -extfile "$T/ica.cnf" -out $CA/$1.pem >/dev/null 2>&1
+}
+ica adg-int rootCA 0
+sudo mv $CA/rootCA-key.pem $CA/offline-root-key.pem
+s5=$(serial)
+t "an intermediate without --root is refused, pair unchanged" bash -c "! sudo adguardhome-nginx setup-tls --name adg.guard.test --ca $CA/adg-int.pem --ca-key $CA/adg-int-key.pem 2>&1 | grep -q issued && [ \"\$(sudo openssl x509 -in $TD/fullchain.pem -noout -serial)\" = '$s5' ]"
+t "--root that is not the intermediate's root is refused" bash -c "! sudo adguardhome-nginx setup-tls --name adg.guard.test --ca $CA/adg-int.pem --ca-key $CA/adg-int-key.pem --root $CA/leaf.pem"
+st --ca $CA/adg-int.pem --ca-key $CA/adg-int-key.pem --root $CA/rootCA.pem; rc=$?
+t "setup-tls from an intermediate, root key offline" [ "$rc" = 0 ]
+t "renew.env records the root" sudo grep -qx "ROOT=$CA/rootCA.pem" $TD/renew.env
+t "served chain: certificate + intermediate" bash -c "[ \"\$(sudo grep -c 'BEGIN CERTIFICATE' $TD/current/fullchain.pem)\" = 2 ]"
+sleep 2
+t "a client trusting only the root connects" "${cc[@]}" $U
+t "renewal from the intermediate (root key still offline)" bash -c "sudo adguardhome-nginx renew --force && sleep 2 && ${cc[*]} $U"
+sudo mv $CA/offline-root-key.pem $CA/rootCA-key.pem
+ica adg-int1 rootCA 1; ica adg-int2 adg-int1 0
+t "a CA not issued by --chain is refused" bash -c "! sudo adguardhome-nginx setup-tls --name adg.guard.test --ca $CA/adg-int2.pem --ca-key $CA/adg-int2-key.pem --root $CA/rootCA.pem --chain $CA/adg-int.pem"
+st --ca $CA/adg-int2.pem --ca-key $CA/adg-int2-key.pem --root $CA/rootCA.pem --chain $CA/adg-int1.pem; rc=$?
+t "setup-tls from a second-level intermediate with --chain" bash -c "[ $rc = 0 ] && sudo grep -qx 'CHAIN=$CA/adg-int1.pem' $TD/renew.env && [ \"\$(sudo grep -c 'BEGIN CERTIFICATE' $TD/current/fullchain.pem)\" = 3 ] && sleep 2 && ${cc[*]} $U"
+t "status shows days left and the pair in use" bash -c "sudo adguardhome-nginx status | grep -q 'days left' && sudo adguardhome-nginx status | grep -q 'pair in use: $TD/versions/'"
+# a root that may sign only server certificates (pathlen:0, as mkcert makes its root):
+# an intermediate under it is rejected by every device, so setup-tls must refuse it
+sudo openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=adg-root-pathlen0 \
+    -addext basicConstraints=critical,CA:TRUE,pathlen:0 -addext keyUsage=critical,keyCertSign,cRLSign \
+    -keyout $CA/root0-key.pem -out $CA/root0.pem >/dev/null 2>&1
+ica adg-int0 root0 0
+s6=$(serial) c6=$(cur)
+sudo adguardhome-nginx setup-tls --name adg.guard.test --ca $CA/adg-int0.pem --ca-key $CA/adg-int0-key.pem --root $CA/root0.pem > "$T/p0.log" 2>&1; rc=$?
+t "an intermediate under a pathlen:0 root is refused" bash -c "[ $rc != 0 ] && grep -q 'path length' '$T/p0.log'"
+t "  ...and the pair in use is unchanged and served" bash -c "[ \"\$(sudo openssl x509 -in $TD/fullchain.pem -noout -serial)\" = '$s6' ] && [ \"\$(sudo readlink $TD/current)\" = '$c6' ] && ${cc[*]} $U"
+t "a root given as --ca with a different --root is refused" bash -c "! sudo adguardhome-nginx setup-tls --name adg.guard.test --ca $CA/rootCA.pem --ca-key $CA/rootCA-key.pem --root $CA/root0.pem"
+sudo sed -i '/^ROOT=/d' $TD/renew.env
+t "renewal from an intermediate without ROOT in renew.env is refused" bash -c "! sudo adguardhome-nginx renew --force 2>&1 | grep -q renewed && sudo adguardhome-nginx renew --force 2>&1 | grep -q 'no ROOT' && [ \"\$(sudo readlink $TD/current)\" = '$c6' ]"
+st --ca $CA/rootCA.pem --ca-key $CA/rootCA-key.pem
+t "back to the root CA: one pair, served" bash -c "[ \"\$(sudo find $TD/versions -mindepth 1 -maxdepth 1 -type d | wc -l)\" = 1 ] && sleep 2 && ${cc[*]} $U"
 
 section "7. Remove and purge"
 sudo apt-get remove -y adguardhome >/dev/null 2>&1

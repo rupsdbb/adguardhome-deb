@@ -18,8 +18,10 @@ case "$1" in
         # Certificates made by adguardhome-nginx setup-tls (never ones you put there yourself).
         if [ -f /etc/adguardhome/tls/.issued-by-adguardhome-nginx ]; then
             rm -f /etc/adguardhome/tls/fullchain.pem /etc/adguardhome/tls/privkey.pem \
-                /etc/adguardhome/tls/renew.env /etc/adguardhome/tls/.issued-by-adguardhome-nginx \
-                /etc/adguardhome/tls/.prev-cert /etc/adguardhome/tls/.prev-key
+                /etc/adguardhome/tls/current /etc/adguardhome/tls/renew.env \
+                /etc/adguardhome/tls/.issued-by-adguardhome-nginx /etc/adguardhome/tls/.lock \
+                /etc/adguardhome/tls/.prev-cert /etc/adguardhome/tls/.prev-key /etc/adguardhome/tls/*.tmp
+            rm -rf /etc/adguardhome/tls/versions
             rmdir /etc/adguardhome/tls 2>/dev/null || true
         fi
         # The nginx site, only if this package's tool wrote it.

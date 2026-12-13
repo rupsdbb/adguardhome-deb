@@ -8,10 +8,12 @@
 # Publishes <old.deb> with publish-adguardhome-deb.sh into a throw-away repository
 # (/srv/apt/adguardhome-upgrade-test, its own apt keyring), installs it with apt on this
 # machine, finishes the setup through the wizard's API (DNS on 127.0.0.1:53), adds filtering
-# rules, an edit of /etc/default/adguardhome and a systemd drop-in, then publishes <new.deb>
-# into the same repository and upgrades with apt-get. Checks the version change, that the
-# settings, rules, edit and drop-in survive, that the service was restarted and runs the new
-# program, and dpkg --verify.
+# rules, an edit of /etc/default/adguardhome, a systemd drop-in and (with nginx installed) the
+# HTTPS site with a certificate issued by setup-tls, then publishes <new.deb> into the same
+# repository and upgrades with apt-get. Checks the version change, that the settings, rules,
+# edit, drop-in and HTTPS site survive (the certificate files are left as the old version
+# wrote them; only a renewal moves them into the current layout), that the service was
+# restarted and runs the new program, and dpkg --verify.
 #
 # TEST MACHINE ONLY: like tests/package-test.sh it purges adguardhome and deletes
 # /var/lib/adguardhome and /etc/adguardhome; 127.0.0.1:53 and port 3000 must be free. Needs
@@ -56,6 +58,19 @@ printf '[Service]\nEnvironment=UPGRADE_TEST=kept\n' | sudo tee $DROPIN >/dev/nul
 sudo systemctl daemon-reload; sudo systemctl restart adguardhome
 t "edited settings in effect (--verbose)" bash -c "for _ in \$(seq 30); do tr '\0' ' ' < /proc/\$(systemctl show -P MainPID adguardhome)/cmdline 2>/dev/null | grep -q -- --verbose && exit 0; sleep 1; done; exit 1"
 DEF_SUM=$(sha256sum $DEF | cut -d' ' -f1)
+TD=/etc/adguardhome/tls
+HTTPS=0
+if [ -x /usr/sbin/nginx ] && [ -x /usr/sbin/adguardhome-nginx ]; then
+  HTTPS=1
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj /CN=adg-upgrade-ca \
+      -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
+      -keyout "$T/ca-key.pem" -out "$T/ca.pem" >/dev/null 2>&1
+  sudo sed -i -e 's/^LISTEN_HTTPS=.*/LISTEN_HTTPS=127.0.0.1:8444/' -e 's/^LISTEN_HTTP=.*/LISTEN_HTTP=/' /etc/adguardhome/nginx.env
+  U=(curl -fsS -m 5 --cacert "$T/ca.pem" --resolve adg.upgrade.test:8444:127.0.0.1 https://adg.upgrade.test:8444/login.html)
+  t "HTTPS site with a certificate from setup-tls ($OLDV)" bash -c "sudo adguardhome-nginx setup-tls --name adg.upgrade.test --ca '$T/ca.pem' --ca-key '$T/ca-key.pem' && for _ in 1 2 3 4 5; do ${U[*]} >/dev/null && exit 0; sleep 1; done; exit 1"
+  CERT_SUM=$(sudo sha256sum $TD/fullchain.pem | cut -d' ' -f1)
+  FLAT=0; sudo test -L $TD/fullchain.pem || FLAT=1
+fi
 PID1=$(systemctl show -P MainPID adguardhome)
 
 echo "--- upgrade to $NEWV"
@@ -71,6 +86,13 @@ t "  systemd drop-in kept and in effect" bash -c "systemctl show -P Environment 
 t "  settings kept: no setup wizard, new version, rules still answer" bash -c "for _ in \$(seq 30); do A get $WEB /control/status 2>/dev/null | grep -q '\"version\":\"v${NEWV%-*}\"' && break; sleep 1; done; ! ss -Hlnt | awk '{print \$4}' | grep -qE ':3000\$' && A get $WEB /control/status | grep -q '\"version\":\"v${NEWV%-*}\"' && answers blocked.upgrade.test 0.0.0.0"
 t "  still enabled" systemctl is-enabled --quiet adguardhome
 t "  dpkg --verify clean" bash -c "[ -z \"\$(dpkg --verify adguardhome)\" ]"
+if [ "$HTTPS" = 1 ]; then
+  t "  HTTPS site still served with the same certificate" bash -c "for _ in \$(seq 10); do ${U[*]} >/dev/null && break; sleep 1; done; ${U[*]} >/dev/null && [ \"\$(sudo sha256sum $TD/fullchain.pem | cut -d' ' -f1)\" = '$CERT_SUM' ]"
+  if [ "$FLAT" = 1 ]; then
+    t "  the old version's certificate files are left as they were (no links)" bash -c "sudo test -f $TD/fullchain.pem && ! sudo test -L $TD/fullchain.pem && ! sudo test -L $TD/privkey.pem && ! sudo test -e $TD/current"
+  fi
+  t "  renew moves the pair into the current layout and it is served" bash -c "sudo adguardhome-nginx renew --force && [ \"\$(sudo readlink $TD/fullchain.pem)\" = current/fullchain.pem ] && [ \"\$(sudo readlink $TD/privkey.pem)\" = current/privkey.pem ] && [ \"\$(sudo find $TD/versions -mindepth 1 -maxdepth 1 -type d | wc -l)\" = 1 ] && sleep 2 && ${U[*]} >/dev/null"
+fi
 t "  no files of the old package left behind" bash -c "[ -z \"\$(comm -23 <(dpkg-deb -c '$OLD' | awk '{print \$6}' | sed 's#^\./#/#; s#/\$##' | sort) <(dpkg-deb -c '$NEW' | awk '{print \$6}' | sed 's#^\./#/#; s#/\$##' | sort) | while read -r f; do [ -e \"\$f\" ] && echo \"\$f\"; done)\" ]"
 
 wipe
